@@ -16,7 +16,11 @@ classifiers = [
 ]
 # The calculus, serialization, formula mode and `ecalc estimate | compose | plan` need only the
 # standard library. Capturing a model and measuring on a GPU are opt-in extras.
-dependencies = []
+dependencies = [
+    "ipython>=9.19.1",
+    "pyvisa>=1.16.2",
+    "pyvisa-py>=0.8.1",
+]
 
 [project.optional-dependencies]
 # capture a model's kernels (CPU is enough)
