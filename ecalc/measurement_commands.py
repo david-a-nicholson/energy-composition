@@ -57,7 +57,9 @@ def add_measure_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--one2many", action="store_true", help="measure the one-to-many head variant (<name>-nms)")
     parser.add_argument("--allow-no-persistence", action="store_true",
                         help="measure even if GPU persistence mode is off (rows are flagged no_persistence_mode)")
-
+    # NOTE hacked-in testbed args
+    parser.add_argument("--use-testbed", action=argparse.BooleanOptionalAction, help="use testbed monitor", 
+                        default=False)
 
 def add_model_argument(parser: argparse.ArgumentParser, default: str = "yolo26n") -> None:
     parser.add_argument("--models", "--model", dest="models", default=default,
@@ -166,7 +168,7 @@ def kernels_main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     s = Session(args, "measure_kernels")
     conn = db.connect(args.db)
-    monitor = make_monitor(args.device)
+    monitor = make_monitor(args.device, args.use_testbed)
     done_this_run: set[str] = set()
     only = {int(i) for i in args.layers.split(",")} if args.layers else None
     t_start = time.time()
@@ -251,7 +253,7 @@ def model_main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     s = Session(args, "measure_model")
     conn = db.connect(args.db)
-    monitor = make_monitor(args.device)
+    monitor = make_monitor(args.device, args.use_testbed)
     loaded = []
     try:
         for name in parse_model_list(args.models):
@@ -306,7 +308,7 @@ def static_power_main(argv: list[str] | None = None) -> None:
         model_name = args.models.split(",")[0]
         det = load_fused_model(model_name, s.device, end2end=not args.one2many)
         x = make_input(s.device, shape=s.input_shape)
-        monitor = make_monitor(args.device)
+        monitor = make_monitor(args.device, args.use_testbed)
         max_sm = max_sm_clock_mhz(s.handle)
         window = args.idle_window
         if not args.no_decay:
