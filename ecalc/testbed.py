@@ -4,7 +4,7 @@ Testbed
 import dataclasses
 import math
 import time
-from typing import Any, Callable, Tuple
+from typing import Any, Callable
 
 import numpy as np
 import numpy.typing as npt
