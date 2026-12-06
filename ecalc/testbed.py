@@ -184,6 +184,11 @@ class TestbedMonitor:
         return Measurements(total_time, total_energy, waveforms)
 
 
+# FIXME: add testbed args here
+def make_testbed_monitor() -> TestbedMonitor:
+    return TestbedMonitor()
+
+
 def _run_trial(
     target_function: Callable[[], Any],
     testbed_monitor: TestbedMonitor,
