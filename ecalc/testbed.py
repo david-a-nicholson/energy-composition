@@ -249,6 +249,7 @@ def _calibrate_iteration_duration(
 
 def testbed_measure(
     target_function: Callable[[], Any],
+    monitor: ZeusMonitor,
     testbed_monitor: TestbedMonitor,
     measurement_duration: float,
     cooldown_duration: float,
