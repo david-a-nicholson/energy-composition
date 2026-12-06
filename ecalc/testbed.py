@@ -10,6 +10,7 @@ import numpy as np
 import numpy.typing as npt
 import pyvisa
 from pyvisa.resources.tcpip import TCPIPInstrument
+from zeus.monitor import ZeusMonitor
 from zeus.profile import TrialResult
 
 
@@ -223,20 +224,21 @@ def _run_trial(
 
 def _calibrate_iteration_duration(
     target_function: Callable[[], Any],
+    zeus_monitor: ZeusMonitor,
     num_warmup_iterations: int,
     num_calibration_iterations: int,
 ) -> float:
     """Warm up *target_function* and measure per-iteration execution time."""
-    from zeus.utils.framework import all_reduce
+    from zeus.utils.framework import all_reduce, sync_execution
 
     for _ in range(num_warmup_iterations):
         target_function()
 
-    # sync_execution(zeus_monitor.gpu_indices, sync_with=zeus_monitor.sync_with)
+    sync_execution(zeus_monitor.gpu_indices, sync_with=zeus_monitor.sync_with)
     start = time.monotonic()
     for _ in range(num_calibration_iterations):
         target_function()
-    # sync_execution(zeus_monitor.gpu_indices, sync_with=zeus_monitor.sync_with)
+    sync_execution(zeus_monitor.gpu_indices, sync_with=zeus_monitor.sync_with)
     elapsed = time.monotonic() - start
 
     iteration_duration = elapsed / num_calibration_iterations
@@ -267,12 +269,11 @@ def testbed_measure(
             (seconds). If specified, overrides `num_warmup_iterations` for the
             measurement, while calibration still uses it.
     """
-    from
     if warmup_settle_duration is not None and warmup_settle_duration < 0:
         raise ValueError("warmup_settle_duration must be non-negative")
 
     iteration_duration = _calibrate_iteration_duration(
-        target_function, num_warmup_iterations, num_calibration_iterations
+        target_function, monitor, num_warmup_iterations, num_calibration_iterations
     )
 
     if warmup_settle_duration is not None:
