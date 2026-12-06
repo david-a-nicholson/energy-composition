@@ -30,6 +30,7 @@ from .measure import (gpu_kernel_time, kernel_callable, make_monitor, measure_ke
 from .models import (default_size, load_fused_model, load_model, make_input, model_input, parse_model_list,  # noqa: E402
                      precision_flags, set_precision, variant_name, versions)
 from .static_power import measure_active_idle_power, p0_plateau_s, record_power_decay  # noqa: E402
+from .testbed import make_testbed_monitor  # noqa: E402
 
 
 # ---- shared options and session ----------------------------------------------------------------
@@ -168,7 +169,8 @@ def kernels_main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     s = Session(args, "measure_kernels")
     conn = db.connect(args.db)
-    monitor = make_monitor(args.device, args.use_testbed)
+    monitor = make_monitor(args.device)
+    testbed_monitor = make_testbed_monitor() if args.use_testbed else None
     done_this_run: set[str] = set()
     only = {int(i) for i in args.layers.split(",")} if args.layers else None
     t_start = time.time()
@@ -214,7 +216,7 @@ def kernels_main(argv: list[str] | None = None) -> None:
                         continue
                 s.log(f"  measure {tag}")
                 row = s.flag(measure_kernel(r, monitor, s.handle, s.cfg, s.gpu_name, input_source=args.input_source,
-                                            device=s.device, log=s.log))
+                                            device=s.device, log=s.log, testbed_monitor=testbed_monitor))
                 db.upsert_kernel(conn, row)
                 done_this_run.add(r.kernel_key)
                 to_profile.append(r)
@@ -253,7 +255,8 @@ def model_main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     s = Session(args, "measure_model")
     conn = db.connect(args.db)
-    monitor = make_monitor(args.device, args.use_testbed)
+    monitor = make_monitor(args.device)
+    testbed_monitor = make_testbed_monitor() if args.use_testbed else None
     loaded = []
     try:
         for name in parse_model_list(args.models):
@@ -263,7 +266,7 @@ def model_main(argv: list[str] | None = None) -> None:
             x = model_input(name, s.batch, size, s.device)
             s.log(f"== {vname} end-to-end {args.direction} (batch {s.batch}, size {size})")
             row = s.flag(measure_model_e2e(det, x, monitor, s.handle, s.cfg, s.gpu_name, vname, s.batch, size,
-                                           log=s.log, direction=args.direction))
+                                           log=s.log, direction=args.direction, testbed_monitor=testbed_monitor))
             db.upsert_model_run(conn, row)
             s.log(f"    -> {row['energy_j'] * 1e3:.3f} mJ  {row['time_s'] * 1e6:.1f} us  {row['power_w']:.1f} W  "
                   f"{row['notes'] or ''}")
@@ -308,7 +311,8 @@ def static_power_main(argv: list[str] | None = None) -> None:
         model_name = args.models.split(",")[0]
         det = load_fused_model(model_name, s.device, end2end=not args.one2many)
         x = make_input(s.device, shape=s.input_shape)
-        monitor = make_monitor(args.device, args.use_testbed)
+        monitor = make_monitor(args.device)
+        testbed_monitor = make_testbed_monitor() if args.use_testbed else None
         max_sm = max_sm_clock_mhz(s.handle)
         window = args.idle_window
         if not args.no_decay:
