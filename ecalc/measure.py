@@ -39,9 +39,7 @@ from .signature import synthesize_inputs
 from .testbed import TestbedMonitor, testbed_measure
 
 
-def make_monitor(torch_device_idx: int = 0, use_testbed: bool = False) -> ZeusMonitor | TestbedMonitor:
-    if use_testbed:
-        return TestbedMonitor()
+def make_monitor(torch_device_idx: int = 0) -> ZeusMonitor:
     return ZeusMonitor(gpu_indices=[torch_device_idx])
 
 
@@ -109,18 +107,20 @@ class TrialStats:
 
 
 def measure_callable(fn: Callable[[], None], monitor: ZeusMonitor | TestbedMonitor, handle, cfg: MeasureConfig,
-                     log: Callable[[str], None] | None = None) -> tuple[TrialStats, list[TrialStats]]:
+                     log: Callable[[str], None] | None = None, testbed_monitor: TestbedMonitor | None = None
+                     ) -> tuple[TrialStats, list[TrialStats]]:
     """Run ``zeus.profile.measure`` ``cfg.repeats`` times; return (median-energy trial, all trials)."""
     trials: list[TrialStats] = []
     for r in range(cfg.repeats):
-        if isinstance(monitor, ZeusMonitor):
+        if testbed_monitor is None:
             with ClockSampler(handle, cfg.clock_sample_period_s) as sampler:
+                # breakpoint()
                 res = zeus_measure(target_function=fn, zeus_monitor=monitor, **cfg.zeus_kwargs())
-                # keeping this here and repeating in the elif, instead of putting it after the if-block,
+                # keeping `t_end` here and repeating in the elif, instead of putting it after the if-block,
                 # in case it matters for timing that we're still in this ClockSampler context
                 t_end = time.perf_counter()
-        elif isinstance(monitor, TestbedMonitor):
-            res = testbed_measure(target_function=fn, testbed_monitor=monitor, **cfg.zeus_kwargs())
+        else:
+            res = testbed_measure(target_function=fn, monitor=monitor, testbed_monitor=testbed_monitor, **cfg.zeus_kwargs())
             t_end = time.perf_counter()
         # The Zeus window is the tail of the call (after cooldown + warm-up).
         clocks = sampler.summary(since=t_end - res.total_time)
@@ -197,8 +197,9 @@ def _summary_row(med: TrialStats, trials: list[TrialStats], cfg: MeasureConfig, 
     return row
 
 
-def measure_kernel(rec: LayerRecord, monitor: ZeusMonitor | TestbedMonitor, handle, cfg: MeasureConfig, 
-                   gpu_name: str, input_source: str = "captured", device="cuda", log=None) -> dict:
+def measure_kernel(rec: LayerRecord, monitor: ZeusMonitor, handle, cfg: MeasureConfig, gpu_name: str, 
+                   input_source: str = "captured", device="cuda", log=None, 
+                   testbed_monitor: TestbedMonitor | None = None) -> dict:
     """Isolated measurement of one layer; returns a ``kernel_energy`` row."""
     if input_source == "captured":
         inputs = rec.inputs
@@ -207,7 +208,7 @@ def measure_kernel(rec: LayerRecord, monitor: ZeusMonitor | TestbedMonitor, hand
     else:
         raise ValueError(input_source)
     with kernel_callable(rec, inputs) as fn:
-        med, trials = measure_callable(fn, monitor, handle, cfg, log=log)
+        med, trials = measure_callable(fn, monitor, handle, cfg, log=log, testbed_monitor=testbed_monitor)
     row = _summary_row(med, trials, cfg, handle, gpu_name)
     row.update(
         kernel_key=rec.kernel_key, kernel_type=rec.layer_type, short_desc=rec.short_desc,
@@ -218,8 +219,8 @@ def measure_kernel(rec: LayerRecord, monitor: ZeusMonitor | TestbedMonitor, hand
 
 
 def measure_model_e2e(det: torch.nn.Module, x: torch.Tensor, monitor: ZeusMonitor | TestbedMonitor, 
-                      handle, cfg: MeasureConfig, gpu_name: str, model_name: str, batch: int, imgsz: int, log=None,
-                      direction: str = FORWARD) -> dict:
+                      handle, cfg: MeasureConfig, gpu_name: str, model_name: str, batch: int, imgsz: int, 
+                      log=None, direction: str = FORWARD, testbed_monitor: TestbedMonitor | None = None) -> dict:
     """Same protocol applied to the full fused forward (or backward pass); returns a ``model_runs`` row."""
     with model_callable(det, x, direction) as fn:
         med, trials = measure_callable(fn, monitor, handle, cfg, log=log)
