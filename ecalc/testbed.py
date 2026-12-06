@@ -139,7 +139,9 @@ class TestbedMonitor:
         duration_per_iter = measurement_duration / iterations
 
         waveforms: list[Waveform] = []
-        for _ in range(iterations):
+        # iters_total_time = 0.0
+        for iter_num in range(iterations):
+            # iter_start = time.perf_counter()
             # FIXME: make this into a method?
             # FIXME: not sure how many of these SCPI commands are superstitious
             self.oscope.write(":CLEar")
@@ -153,8 +155,17 @@ class TestbedMonitor:
             waveforms.append(
                 self.get_channel_waveform()
             )
+            # iter_stop = time.perf_counter()
+            # iter_dur = iter_stop - iter_start
+            # iters_total_time += iter_dur
+            # print(
+            #     f"Finished iter: {iter_num}/{iterations} ({(iter_num / iterations) * 100.0:.2f}%). "
+            #     f"Time: {iter_dur:.2f}. Total time: {iters_total_time:.2f}",
+            #     end="", flush=True
+            # )
 
         # FIXME: also make this a method?
+        # print("computing energy")
         total_time = 0.0
         total_energy = 0.0
         for waveform in waveforms:
@@ -169,6 +180,7 @@ class TestbedMonitor:
             energy = float(np.trapezoid(power, dx=dt))
             total_energy += energy
 
+        # print("finished measurement")
         return Measurements(total_time, total_energy, waveforms)
 
 
