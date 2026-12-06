@@ -36,9 +36,12 @@ from .config import MeasureConfig
 from .gpu import ClockSampler, persistence_mode_on
 from .models import precision_flags, versions
 from .signature import synthesize_inputs
+from .testbed import TestbedMonitor, testbed_measure
 
 
-def make_monitor(torch_device_idx: int = 0) -> ZeusMonitor:
+def make_monitor(torch_device_idx: int = 0, use_testbed: bool = False) -> ZeusMonitor | TestbedMonitor:
+    if use_testbed:
+        return TestbedMonitor()
     return ZeusMonitor(gpu_indices=[torch_device_idx])
 
 
@@ -105,13 +108,19 @@ class TrialStats:
         return self.energy_j / self.time_s if self.time_s else float("nan")
 
 
-def measure_callable(fn: Callable[[], None], monitor: ZeusMonitor, handle, cfg: MeasureConfig,
+def measure_callable(fn: Callable[[], None], monitor: ZeusMonitor | TestbedMonitor, handle, cfg: MeasureConfig,
                      log: Callable[[str], None] | None = None) -> tuple[TrialStats, list[TrialStats]]:
     """Run ``zeus.profile.measure`` ``cfg.repeats`` times; return (median-energy trial, all trials)."""
     trials: list[TrialStats] = []
     for r in range(cfg.repeats):
-        with ClockSampler(handle, cfg.clock_sample_period_s) as sampler:
-            res = zeus_measure(target_function=fn, zeus_monitor=monitor, **cfg.zeus_kwargs())
+        if isinstance(monitor, ZeusMonitor):
+            with ClockSampler(handle, cfg.clock_sample_period_s) as sampler:
+                res = zeus_measure(target_function=fn, zeus_monitor=monitor, **cfg.zeus_kwargs())
+                # keeping this here and repeating in the elif, instead of putting it after the if-block,
+                # in case it matters for timing that we're still in this ClockSampler context
+                t_end = time.perf_counter()
+        elif isinstance(monitor, TestbedMonitor):
+            res = testbed_measure(target_function=fn, testbed_monitor=monitor, **cfg.zeus_kwargs())
             t_end = time.perf_counter()
         # The Zeus window is the tail of the call (after cooldown + warm-up).
         clocks = sampler.summary(since=t_end - res.total_time)
@@ -188,8 +197,8 @@ def _summary_row(med: TrialStats, trials: list[TrialStats], cfg: MeasureConfig, 
     return row
 
 
-def measure_kernel(rec: LayerRecord, monitor: ZeusMonitor, handle, cfg: MeasureConfig, gpu_name: str,
-                   input_source: str = "captured", device="cuda", log=None) -> dict:
+def measure_kernel(rec: LayerRecord, monitor: ZeusMonitor | TestbedMonitor, handle, cfg: MeasureConfig, 
+                   gpu_name: str, input_source: str = "captured", device="cuda", log=None) -> dict:
     """Isolated measurement of one layer; returns a ``kernel_energy`` row."""
     if input_source == "captured":
         inputs = rec.inputs
@@ -208,8 +217,8 @@ def measure_kernel(rec: LayerRecord, monitor: ZeusMonitor, handle, cfg: MeasureC
     return row
 
 
-def measure_model_e2e(det: torch.nn.Module, x: torch.Tensor, monitor: ZeusMonitor, handle, cfg: MeasureConfig,
-                      gpu_name: str, model_name: str, batch: int, imgsz: int, log=None,
+def measure_model_e2e(det: torch.nn.Module, x: torch.Tensor, monitor: ZeusMonitor | TestbedMonitor, 
+                      handle, cfg: MeasureConfig, gpu_name: str, model_name: str, batch: int, imgsz: int, log=None,
                       direction: str = FORWARD) -> dict:
     """Same protocol applied to the full fused forward (or backward pass); returns a ``model_runs`` row."""
     with model_callable(det, x, direction) as fn:
