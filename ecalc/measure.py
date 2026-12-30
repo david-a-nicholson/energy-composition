@@ -311,7 +311,7 @@ def measure_model_e2e(det: torch.nn.Module, x: torch.Tensor, monitor: ZeusMonito
         )
     else:
         with model_callable(det, x, direction) as fn:
-            med, trials = measure_callable(fn, monitor, handle, cfg, log=log)
+            med, trials = measure_callable(fn, monitor, handle, cfg, log, testbed_monitor)
     row = _summary_row(med, trials, cfg, handle, gpu_name)
     row.update(model_name=model_name, batch=batch, imgsz=imgsz, gpu_kernel_time_s=None, direction=direction)
     return row
