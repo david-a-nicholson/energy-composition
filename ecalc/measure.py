@@ -112,16 +112,15 @@ def measure_callable(fn: Callable[[], None], monitor: ZeusMonitor | TestbedMonit
     """Run ``zeus.profile.measure`` ``cfg.repeats`` times; return (median-energy trial, all trials)."""
     trials: list[TrialStats] = []
     for r in range(cfg.repeats):
-        if testbed_monitor is None:
-            with ClockSampler(handle, cfg.clock_sample_period_s) as sampler:
-                # breakpoint()
-                res = zeus_measure(target_function=fn, zeus_monitor=monitor, **cfg.zeus_kwargs())
-                # keeping `t_end` here and repeating in the elif, instead of putting it after the if-block,
-                # in case it matters for timing that we're still in this ClockSampler context
+        with ClockSampler(handle, cfg.clock_sample_period_s) as sampler:
+            if testbed_monitor is None:                
+                    res = zeus_measure(target_function=fn, zeus_monitor=monitor, **cfg.zeus_kwargs())
+                    # keeping `t_end` here and repeating in the elif, instead of putting it after the if-block,
+                    # in case it matters for timing that we're still in this ClockSampler context
+                    t_end = time.perf_counter()
+            else:
+                res = testbed_measure(target_function=fn, monitor=monitor, testbed_monitor=testbed_monitor, **cfg.zeus_kwargs())
                 t_end = time.perf_counter()
-        else:
-            res = testbed_measure(target_function=fn, monitor=monitor, testbed_monitor=testbed_monitor, **cfg.zeus_kwargs())
-            t_end = time.perf_counter()
         # The Zeus window is the tail of the call (after cooldown + warm-up).
         clocks = sampler.summary(since=t_end - res.total_time)
         ts = TrialStats(
