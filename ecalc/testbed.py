@@ -2,7 +2,9 @@
 Testbed
 """
 import dataclasses
+import json
 import math
+import pathlib
 import time
 from typing import Any, Callable
 
@@ -71,7 +73,9 @@ class TestbedMonitor:
         timebase_scale: float = 0.01,
         mdepth: str = "1e6",
         voltage: float = 12.0,
+        voltage_channel: int | None = None,
         threshold: float = 4.5,
+        cal_factor: float = 1.0,
     ):
         """Get :class:`pyvisa.resources.Resource instance that represents oscilloscope
         
@@ -94,7 +98,9 @@ class TestbedMonitor:
         self.timebase_scale = timebase_scale
         self.mdepth = mdepth
         self.voltage = voltage
+        self.voltage_channel = voltage_channel
         self.threshold = threshold
+        self.cal_factor = cal_factor
 
         # ---- set up oscilloscope
         rm = pyvisa.ResourceManager()
@@ -114,6 +120,18 @@ class TestbedMonitor:
         self.oscope.write(f":CHANnel{probe_channel}:IMPedance OMEG")
         self.oscope.write(f":CHANnel{probe_channel}:UNITs AMPere")
         self.oscope.write(f":CHANnel{probe_channel}:PROBe {volts_per_amp}")
+
+        if voltage_channel is not None:
+            # FIXME do voltage channel set-up
+            pass
+
+    @property
+    def cal_factor(self):
+        return self._cal_factor
+
+    @cal_factor.setter
+    def cal_factor(self, cal_factor: float):
+        self._cal_factor = cal_factor
 
     def get_channel_waveform(
             self, ch_num: int | None = None
@@ -182,6 +200,55 @@ class TestbedMonitor:
 
         # print("finished measurement")
         return Measurements(total_time, total_energy, waveforms)
+
+    def calibrate(self, max_err: float = 0.01):
+        self.oscope.write(":CLEar")
+        self.oscope.query("*OPC?")
+        self.oscope.write(":SINGle")
+        self.oscope.query("*OPC?")
+        self.oscope.write(":TFORCe")
+        self.oscope.query("*OPC?")
+
+        probe_waveform: Waveform = self.get_channel_waveform()
+        v_est = probe_waveform.waveform * self.volts_per_amp
+        voltage_waveform: Waveform = self.get_channel_waveform(self.voltage_channel)
+        v_ref = voltage_waveform.waveform
+        mean_err = np.mean(
+            np.abs(v_est - v_ref)
+        ).item()
+
+        if not (mean_err < max_err):
+            raise ValueError(
+                f"Mean error in estimated voltage, {mean_err:.3f}, was not less than `max_err` parameter, {max_err:.3f}"
+            )
+
+        self.cal_factor = np.mean(v_ref / v_est)
+
+    def to_dict(self) -> dict:
+        return dict(
+            resource_str=self.resource_str,
+            timeout=self.timeout,
+            probe_channel=self.probe_channel,
+            volts_per_amp=self.volts_per_amp,
+            timebase_scale=self.timebase_scale,
+            mdepth=self.mdepth,
+            voltage=self.voltage,
+            voltage_channel=self.voltage_channel,
+            threshold=self.threshold,
+            cal_factor=self.cal_factor,
+        )
+
+    def to_json(self, json_path: str):
+        with pathlib.Path(json_path).open("w") as fp:
+            json.dump(
+                self.to_dict(), fp, indent=4
+            )
+
+    @classmethod
+    def from_json(cls, json_path: str):
+        with pathlib.Path(json_path).open("r") as fp:
+            kwargs = json.load(fp)
+        return cls(**kwargs)
 
 
 # FIXME: add testbed args here
